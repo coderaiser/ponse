@@ -14,6 +14,29 @@ const {
     send,
 } = ponse;
 
+test('ponse: path traversal: sibling directory sharing root prefix', async (t) => {
+    const options = {
+        root: `${__dirname}/fixtures/root`,
+    };
+    
+    const request = {
+        url: '/../root-sibling/secret.txt',
+        headers: {},
+    };
+    
+    const response = {
+        send: stub(),
+        setHeader: stub(),
+        end: stub(),
+    };
+    
+    await ponse.getStatic(options, request, response);
+    const expect = `Path ${__dirname}/fixtures/root-sibling/secret.txt beyond root ${__dirname}/fixtures/root!`;
+    
+    t.calledWith(response.end, [expect]);
+    t.end();
+});
+
 test('ponse: path traversal: status', async (t) => {
     const {status} = await request.get('/../../../../../../etc/passwd', {
         options: {
