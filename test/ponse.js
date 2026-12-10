@@ -1,7 +1,7 @@
 import {fileURLToPath} from 'node:url';
 import {dirname} from 'node:path';
 import {test, stub} from 'supertape';
-import serveOnce from 'serve-once';
+import {serveOnce} from 'serve-once';
 import * as ponse from '../lib/ponse.js';
 
 const __filename = fileURLToPath(import.meta.url);
