@@ -2,6 +2,8 @@ import {test, stub} from 'supertape';
 import {serveOnce} from 'serve-once';
 import * as ponse from '../lib/ponse.js';
 
+const isHeaderMatch = (name) => ([header]) => header === name;
+const isContentDispositionMatch = ([header]) => header === 'Content-Disposition';
 const __dirname = import.meta.dirname;
 const {request} = serveOnce(ponse.createStatic);
 
@@ -219,7 +221,7 @@ const getContentDisposition = ({name, url}) => {
         response,
     });
     
-    const [args] = response.setHeader.args.filter(([header]) => header === 'Content-Disposition');
+    const [args] = response.setHeader.args.filter(isContentDispositionMatch);
     
     return args?.[1];
 };
@@ -322,7 +324,7 @@ const createResponse = (overrides = {}) => ({
 });
 
 const getHeader = (response, name) => {
-    const [args] = response.setHeader.args.filter(([header]) => header === name);
+    const [args] = response.setHeader.args.filter(isHeaderMatch(name));
     
     return args?.[1];
 };
