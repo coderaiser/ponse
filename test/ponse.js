@@ -1,17 +1,15 @@
-import {fileURLToPath} from 'node:url';
-import {dirname} from 'node:path';
 import {test, stub} from 'supertape';
 import {serveOnce} from 'serve-once';
 import * as ponse from '../lib/ponse.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const __dirname = import.meta.dirname;
 const {request} = serveOnce(ponse.createStatic);
 
 const {
     getPathName,
     getQuery,
     send,
+    setHeader,
 } = ponse;
 
 test('ponse: path traversal: sibling directory sharing root prefix', async (t) => {
@@ -141,6 +139,24 @@ test('ponse: getQuery: string', (t) => {
     t.end();
 });
 
+test('ponse: getQuery: no query', (t) => {
+    const req = {
+        url: '/fs/download.txt',
+    };
+    
+    const result = getQuery(req);
+    
+    t.equal(result, '');
+    t.end();
+});
+
+test('ponse: getQuery: string: no query', (t) => {
+    const result = getQuery('/fs/download.txt');
+    
+    t.equal(result, '');
+    t.end();
+});
+
 test('ponse: send', (t) => {
     const request = {};
     const response = {
@@ -185,4 +201,444 @@ test('ponse: get: content-type', async (t) => {
     t.end();
 }, {
     checkAssertionsCount: false,
+});
+
+const getContentDisposition = ({name, url}) => {
+    const response = {
+        setHeader: stub(),
+    };
+    
+    const request = {
+        url,
+        headers: {},
+    };
+    
+    setHeader({
+        name,
+        request,
+        response,
+    });
+    
+    const [args] = response.setHeader.args.filter(([header]) => header === 'Content-Disposition');
+    
+    return args?.[1];
+};
+
+test('ponse: setHeader: download: filename', (t) => {
+    const result = getContentDisposition({
+        name: '/config.ini',
+        url: '/fs/config.ini?download',
+    });
+    
+    const expected = `attachment; filename="config.ini"; filename*=UTF-8''config.ini`;
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: setHeader: download: filename: nested path', (t) => {
+    const result = getContentDisposition({
+        name: '/home/coderaiser/config.ini',
+        url: '/fs/home/coderaiser/config.ini?download',
+    });
+    
+    const expected = `attachment; filename="config.ini"; filename*=UTF-8''config.ini`;
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: setHeader: download: filename: non-ascii', (t) => {
+    const result = getContentDisposition({
+        name: '/файл.ini',
+        url: '/fs/%D1%84%D0%B0%D0%B9%D0%BB.ini?download',
+    });
+    
+    const expected = `attachment; filename="____.ini"; filename*=UTF-8''%D1%84%D0%B0%D0%B9%D0%BB.ini`;
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: setHeader: download: filename: quotes, space, hash, percent', (t) => {
+    const result = getContentDisposition({
+        name: '/my "file" #1 100%.ini',
+        url: '/fs/my%20%22file%22%20%231%20100%25.ini?download',
+    });
+    
+    const expected = `attachment; filename="my _file_ #1 100%.ini"; filename*=UTF-8''my%20%22file%22%20%231%20100%25.ini`;
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: setHeader: download: filename: rfc5987 special chars', (t) => {
+    const result = getContentDisposition({
+        name: `/it's (a).ini`,
+        url: '/fs/it%27s%20(a).ini?download',
+    });
+    
+    const expected = `attachment; filename="it's (a).ini"; filename*=UTF-8''it%27s%20%28a%29.ini`;
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: setHeader: download: no name: plain attachment', (t) => {
+    const result = getContentDisposition({
+        name: '',
+        url: '/fs/?download',
+    });
+    
+    t.equal(result, 'attachment');
+    t.end();
+});
+
+test('ponse: setHeader: no download query: no content-disposition', (t) => {
+    const result = getContentDisposition({
+        name: '/config.ini',
+        url: '/fs/config.ini?hash',
+    });
+    
+    t.notOk(result);
+    t.end();
+});
+
+test('ponse: setHeader: no query: file name contains "download": no content-disposition', (t) => {
+    const result = getContentDisposition({
+        name: '/download.txt',
+        url: '/fs/download.txt',
+    });
+    
+    t.notOk(result);
+    t.end();
+});
+
+const createResponse = (overrides = {}) => ({
+    setHeader: stub(),
+    end: stub(),
+    send: stub(),
+    ...overrides,
+});
+
+const getHeader = (response, name) => {
+    const [args] = response.setHeader.args.filter(([header]) => header === name);
+    
+    return args?.[1];
+};
+
+test('ponse: send: no gzip: end', async (t) => {
+    const response = createResponse();
+    
+    await send('hello', {
+        response,
+        request: {
+            headers: {},
+        },
+    });
+    
+    t.calledWith(response.end, ['hello']);
+    t.end();
+});
+
+test('ponse: send: gzip', async (t) => {
+    const response = createResponse();
+    
+    await send('a'.repeat(2000), {
+        gzip: true,
+        response,
+        request: {
+            headers: {
+                'accept-encoding': 'gzip',
+            },
+        },
+    });
+    const result = getHeader(response, 'Content-Encoding');
+    const expected = 'gzip';
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: send: gzip: error', async (t) => {
+    const response = createResponse();
+    const data = {
+        length: 2000,
+    };
+    
+    await send(data, {
+        gzip: true,
+        response,
+        request: {
+            headers: {
+                'accept-encoding': 'gzip',
+            },
+        },
+    });
+    
+    t.equal(response.statusCode, 404);
+    t.end();
+});
+
+test('ponse: send: status, no headers accept-encoding', async (t) => {
+    const response = createResponse();
+    
+    await send('hello', {
+        status: 201,
+        response,
+        request: {
+            headers: {},
+        },
+    });
+    
+    t.equal(response.statusCode, 201);
+    t.end();
+});
+
+test('ponse: send: headers already sent', async (t) => {
+    const response = createResponse({
+        headersSent: true,
+    });
+    
+    await send('hello', {
+        response,
+        request: {
+            headers: {},
+        },
+    });
+    
+    t.notCalled(response.setHeader);
+    t.end();
+});
+
+test('ponse: setHeader: time, range, cache, mime', (t) => {
+    const response = createResponse();
+    
+    setHeader({
+        name: '/a.txt',
+        time: 'Mon',
+        cache: true,
+        mime: 'image/png',
+        range: {
+            start: 1,
+            end: 5,
+            size: 5,
+            sizeTotal: 10,
+        },
+        request: {
+            url: '/a.txt',
+            headers: {},
+        },
+        response,
+    });
+    const result = getHeader(response, 'Content-Range');
+    const expected = 'bytes 1-5/10';
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: setHeader: length', (t) => {
+    const response = createResponse();
+    
+    setHeader({
+        name: '/a.txt',
+        length: 7,
+        request: {
+            url: '/a.txt',
+            headers: {},
+        },
+        response,
+    });
+    const result = getHeader(response, 'Content-Length');
+    const expected = 7;
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: setHeader: appcache: no cache', (t) => {
+    const response = createResponse();
+    
+    setHeader({
+        name: '/a.appcache',
+        cache: true,
+        request: {
+            url: '/a.appcache',
+            headers: {},
+        },
+        response,
+    });
+    const result = getHeader(response, 'Cache-Control');
+    const expected = 'max-age=0';
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: setHeader: gzip', (t) => {
+    const response = createResponse();
+    
+    setHeader({
+        name: '/a.txt',
+        gzip: true,
+        request: {
+            url: '/a.txt',
+            headers: {
+                'accept-encoding': 'gzip',
+            },
+        },
+        response,
+    });
+    const result = getHeader(response, 'Content-Encoding');
+    const expected = 'gzip';
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: isGZIP', (t) => {
+    const result = ponse.isGZIP({
+        headers: {
+            'accept-encoding': 'deflate, gzip',
+        },
+    });
+    
+    t.ok(result);
+    t.end();
+});
+
+test('ponse: isGZIP: no header', (t) => {
+    const result = ponse.isGZIP({
+        headers: {},
+    });
+    
+    t.notOk(result);
+    t.end();
+});
+
+test('ponse: redirect', (t) => {
+    const response = createResponse();
+    
+    ponse.redirect('/hello', response);
+    const result = getHeader(response, 'Location');
+    const expected = '/hello';
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: sendFile: not found', async (t) => {
+    const {status} = await request.get('/not-found.txt', {
+        options: {
+            root: `${__dirname}/fixtures/mimetype`,
+        },
+    });
+    
+    t.equal(status, 404);
+    t.end();
+});
+
+test('ponse: sendFile: range', async (t) => {
+    const {status} = await request.get('/hello.txt', {
+        options: {
+            root: `${__dirname}/fixtures/mimetype`,
+        },
+        headers: {
+            range: 'bytes=0-1',
+        },
+    });
+    
+    t.equal(status, 206);
+    t.end();
+});
+
+test('ponse: sendFile: range: open end', async (t) => {
+    const {status} = await request.get('/hello.txt', {
+        options: {
+            root: `${__dirname}/fixtures/mimetype`,
+        },
+        headers: {
+            range: 'bytes=1-',
+        },
+    });
+    
+    t.equal(status, 206);
+    t.end();
+});
+
+test('ponse: sendFile: gzip', async (t) => {
+    const {headers} = await request.get('/hello.txt', {
+        options: {
+            root: `${__dirname}/fixtures/mimetype`,
+        },
+        headers: {
+            'accept-encoding': 'gzip',
+        },
+    });
+    
+    const result = headers.get('content-encoding');
+    const expected = 'gzip';
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: sendFile: pipe error', async (t) => {
+    const response = createResponse();
+    
+    await ponse.sendFile({
+        name: `${__dirname}/fixtures/mimetype/hello.txt`,
+        request: {
+            url: '/hello.txt',
+            headers: {},
+        },
+        response,
+    });
+    
+    t.equal(response.statusCode, 404);
+    t.end();
+});
+
+test('ponse: getStatic: cache: function', async (t) => {
+    const cache = stub().returns(false);
+    
+    await request.get('/hello.txt', {
+        options: {
+            root: `${__dirname}/fixtures/mimetype`,
+            cache,
+        },
+    });
+    
+    t.calledWithNoArgs(cache);
+    t.end();
+});
+
+test('ponse: getStatic: cache: value', async (t) => {
+    const {headers} = await request.get('/hello.txt', {
+        options: {
+            root: `${__dirname}/fixtures/mimetype`,
+            cache: false,
+        },
+    });
+    
+    const result = headers.get('cache-control');
+    const expected = 'max-age=0';
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: sendError: error without message', async (t) => {
+    const response = createResponse();
+    
+    await ponse.sendError('boom', {
+        response,
+        request: {
+            headers: {},
+        },
+    });
+    
+    t.calledWith(response.end, ['boom']);
+    t.end();
 });
