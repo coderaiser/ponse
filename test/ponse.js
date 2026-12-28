@@ -665,3 +665,22 @@ test('ponse: sendError: error without message', async (t) => {
     t.calledWith(response.end, ['boom']);
     t.end();
 });
+
+test('ponse: sendError: does not render requested name as html', async (t) => {
+    const {headers} = await request.get('/%3Csvg%20onload=alert(1)%3E.html', {
+        options: {
+            root: __dirname,
+        },
+    });
+    const result = [
+        headers.get('content-type'),
+        headers.get('x-content-type-options'),
+    ];
+    const expected = [
+        'text/plain; charset=UTF-8',
+        'nosniff',
+    ];
+    
+    t.deepEqual(result, expected);
+    t.end();
+});
