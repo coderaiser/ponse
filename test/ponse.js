@@ -672,10 +672,12 @@ test('ponse: sendError: does not render requested name as html', async (t) => {
             root: __dirname,
         },
     });
+    
     const result = [
         headers.get('content-type'),
         headers.get('x-content-type-options'),
     ];
+    
     const expected = [
         'text/plain; charset=UTF-8',
         'nosniff',
