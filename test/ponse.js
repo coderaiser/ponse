@@ -176,33 +176,54 @@ test('ponse: send', (t) => {
     t.end();
 });
 
-test('ponse: get: content-type', async (t) => {
-    const filesToMimes = {
-        '320px-Floppy_disk_2009_G1': 'image/jpeg',
-        '320px-Floppy_disk_2009_G1.jpg': 'image/jpeg',
-        '294px-Railroad1860.png': 'image/png',
-        '294px-Railroad1860': 'image/png',
-        'hello.txt': 'text/plain; charset=UTF-8',
-    };
+const getContentType = async (file) => {
+    const {headers} = await request.get(`/${file}`, {
+        options: {
+            root: `${__dirname}/../test/fixtures/mimetype/`,
+        },
+    });
     
-    let file;
+    return headers.get('content-type');
+};
+
+test('ponse: get: content-type: jpeg without extension', async (t) => {
+    const result = await getContentType('320px-Floppy_disk_2009_G1');
+    const expected = 'image/jpeg';
     
-    for (file in filesToMimes) {
-        const {headers} = await request.get(`/${file}`, {
-            options: {
-                root: `${__dirname}/../test/fixtures/mimetype/`,
-            },
-        });
-        
-        const reportedMime = headers.get('content-type');
-        const expect = filesToMimes[file];
-        
-        t.equal(reportedMime, expect);
-    }
-    
+    t.equal(result, expected);
     t.end();
-}, {
-    checkAssertionsCount: false,
+});
+
+test('ponse: get: content-type: jpeg', async (t) => {
+    const result = await getContentType('320px-Floppy_disk_2009_G1.jpg');
+    const expected = 'image/jpeg';
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: get: content-type: png', async (t) => {
+    const result = await getContentType('294px-Railroad1860.png');
+    const expected = 'image/png';
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: get: content-type: png without extension', async (t) => {
+    const result = await getContentType('294px-Railroad1860');
+    const expected = 'image/png';
+    
+    t.equal(result, expected);
+    t.end();
+});
+
+test('ponse: get: content-type: text', async (t) => {
+    const result = await getContentType('hello.txt');
+    const expected = 'text/plain; charset=UTF-8';
+    
+    t.equal(result, expected);
+    t.end();
 });
 
 const getContentDisposition = ({name, url}) => {
